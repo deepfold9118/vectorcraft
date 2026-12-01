@@ -520,7 +520,8 @@ fn eye_dropper(ctx: egui::Context) -> Option<vectorcraft_ui_egui::screen_color::
     use wasm_bindgen::JsValue;
     let window = web_sys::window()?;
     let constructor = Reflect::get(&window, &JsValue::from_str("EyeDropper")).ok()?.dyn_into::<Function>().ok()?;
-    Some(Box::new(move || {
+    // The browser's EyeDropper shows its own magnifier and is only ever started by a click.
+    Some(Box::new(move |_request| {
         let eye = Reflect::construct(&constructor, &js_sys::Array::new()).map_err(js_err)?;
         let open = Reflect::get(&eye, &JsValue::from_str("open")).map_err(js_err)?.dyn_into::<Function>().map_err(js_err)?;
         let promise = open.call0(&eye).map_err(js_err)?.dyn_into::<Promise>().map_err(js_err)?;

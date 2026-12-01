@@ -24,6 +24,7 @@ mod fill;
 mod grid;
 mod home;
 mod input;
+mod loupe;
 mod outline;
 mod overlays;
 mod panes;
@@ -169,6 +170,14 @@ enum Drag {
     Gesture,
     /// A press in Presentation Mode: released as a click, it goes to the next artboard.
     Present,
+    /// An Eyedropper press where the screen can be sampled while it is held
+    /// ([`crate::screen_color::held_available`]): the tool gets `press` when it is released on
+    /// the canvas, as a click. Dragged off the canvas, it samples the screen instead (`screen`):
+    /// the release picks the pixel under the pointer, anywhere, and the tool gets nothing.
+    Eyedropper {
+        press: PointerEvent,
+        screen: bool,
+    },
 }
 
 /// Whether the canvas is holding a pointer drag across frames.
@@ -426,6 +435,7 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
         crate::free_transform::show(app, ui, xf.rect);
     }
     artboard_name_editor(app, ui, &xf);
+    loupe::show(app, ui, rect, &xf);
     if resp.hovered() {
         canvas_cursor(app, ui, view_info, hover_still);
     }

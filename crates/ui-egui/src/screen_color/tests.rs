@@ -17,7 +17,7 @@ fn app() -> (VectorcraftApp, Shown) {
     app.run("shape.rectangle", json!({"x": 10, "y": 10, "width": 50, "height": 50})).unwrap();
     let shown = Shown::default();
     let host = shown.clone();
-    app.services.screen_color = Some(Box::new(move || {
+    app.services.screen_color = Some(Box::new(move |_| {
         let (tx, rx) = channel();
         host.borrow_mut().push(tx);
         Ok(rx)
@@ -218,7 +218,7 @@ fn cancel_and_errors_leave_the_art_alone() {
     assert!(app.screen_sampler.is_none());
     assert_eq!((paints(&app), undo_len(&app)), before);
     // A sampler that can't be shown answers with its error and waits for nothing.
-    app.services.screen_color = Some(Box::new(|| Err("no screen".into())));
+    app.services.screen_color = Some(Box::new(|_| Err("no screen".into())));
     assert_eq!(app.run("ui.sampleScreenColor", json!({})).unwrap_err(), "no screen");
     assert!(app.screen_sampler.is_none());
 }

@@ -98,9 +98,20 @@ fn alt_reverse_still_respects_locks_and_isolation_and_hidden_sources_are_skipped
         }
         let before = json!(s.doc().unwrap().doc);
         let history = s.doc().unwrap().history.undo.len();
+        let source_before = json!(s.doc().unwrap().doc.node(source).unwrap());
         click(&mut s, Mods { alt: restriction != "hidden", ..Default::default() });
-        assert_eq!(json!(s.doc().unwrap().doc), before);
-        assert_eq!(s.doc().unwrap().history.undo.len(), history);
+        if restriction == "hidden" {
+            // Nothing is read from the hidden art: the click lands on the artboard's paper and
+            // samples its white, as the magnifier shows.
+            let st = s.doc().unwrap();
+            let t = st.doc.node(target).unwrap();
+            assert_eq!(t.appearance.fill_paint().color(), Some(vectorcraft_color::Color::WHITE));
+            assert_eq!(t.appearance.stroke().unwrap().width, 1.0);
+            assert_eq!(json!(st.doc.node(source).unwrap()), source_before);
+        } else {
+            assert_eq!(json!(s.doc().unwrap().doc), before);
+            assert_eq!(s.doc().unwrap().history.undo.len(), history);
+        }
         s.select_tool("selection", ViewInfo::default()).unwrap();
         s.pointer(&PointerEvent::new(PointerKind::Down, 40.0, 40.0), ViewInfo::default()).unwrap();
         assert!(!s.doc().unwrap().selection.objects.contains(&source));

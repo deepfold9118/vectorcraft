@@ -332,6 +332,13 @@ impl Session {
         Self::store_tool_settings(&mut self.prefs, self.tool.as_ref());
     }
 
+    /// The color a click of the Eyedropper at `p` samples in the active document as `view` shows
+    /// it ([`vectorcraft_tools::xform::preview_color`]): the color its magnifier shows. `None` where
+    /// a click samples nothing (the pasteboard), or with no document open.
+    pub fn eyedropper_preview(&mut self, view: ViewInfo, p: vectorcraft_geom::Point) -> Option<vectorcraft_color::Color> {
+        self.with_tool_cx(view, |_, cx| vectorcraft_tools::xform::preview_color(cx, p))
+    }
+
     pub(crate) fn with_tool_cx<R>(&mut self, view: ViewInfo, f: impl FnOnce(&mut dyn vectorcraft_tools::Tool, &ToolContext) -> R) -> R
     where
         R: Default,

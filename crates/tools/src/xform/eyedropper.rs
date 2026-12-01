@@ -8,7 +8,9 @@
 //! gradient's color at that point, a pattern's tile art there (after the pattern's transform), a
 //! gradient mesh's interpolated patch color, or the art a blend or an envelope draws there (a
 //! blend's steps, an envelope's distorted contents). Clicking an image samples its pixels
-//! (averaged over the options' raster sample size; a CMYK image gives its ink amounts).
+//! (averaged over the options' raster sample size; a CMYK image gives its ink amounts). A click
+//! (or Shift-click) on an artboard where no art is samples the artboard's background color
+//! ([`background_color_at`]) into the active fill/stroke.
 //!
 //! The Gradient panel's eyedropper sets the `stop` option (the tool to return to): the next click
 //! samples the colour under the cursor into the selected gradient stop (`paint.sampleColor
@@ -453,6 +455,34 @@ fn image_color_at(s: &Sampler, n: &Node, p: Point) -> Option<Color> {
     Some(Color::rgb(r, g, b))
 }
 
+/// The background color of the artboard at `p`: its background color (Artboard Options › Fill,
+/// in the color's own model), else white, the paper. Art painted in it matches the artboard on
+/// screen as well as in output: Simulate Colored Paper multiplies the art and the artboard's color
+/// alike. Of overlapping artboards the front-most counts (the canvas draws later artboards over
+/// earlier ones). `None` off the artboards (the pasteboard).
+pub fn background_color_at(doc: &Document, p: Point) -> Option<Color> {
+    let ab = doc.artboards.iter().rev().find(|a| a.rect.abs().contains(p))?;
+    Some(ab.color.unwrap_or(Color::WHITE))
+}
+
+/// The color a click at `p` samples: the color under the cursor where a visible object is (as
+/// Shift-click samples it), else the artboard's background ([`background_color_at`]). The
+/// Eyedropper's magnifier shows it.
+pub fn preview_color(cx: &ToolContext, p: Point) -> Option<Color> {
+    if sample_source(cx, p).is_some() { sample_color_at(cx, p) } else { background_color_at(cx.doc, p) }
+}
+
+impl EyedropperTool {
+    /// The actions that put the sampled color `c` into the selected gradient stop `stop` (and
+    /// switch back to the tool it names), or else into the active fill/stroke.
+    fn sampled(&mut self, c: &Color, stop: Option<(String, usize)>) -> Vec<Action> {
+        let color = color_json(c);
+        let Some((back, i)) = stop else { return vec![Action::Exec("paint.sampleColor".into(), json!({ "color": color }))] };
+        self.stop = None;
+        vec![Action::Exec("paint.sampleColor".into(), json!({ "color": color, "stop": i })), Action::SwitchTool(back)]
+    }
+}
+
 impl Tool for EyedropperTool {
     fn id(&self) -> &'static str {
         "eyedropper"
@@ -464,13 +494,13 @@ impl Tool for EyedropperTool {
         }
         let opts = sample_options(cx);
         if self.brush_key_color {
-            let Some(c) = sample_color_at(cx, ev.pos) else { return vec![] };
+            let Some(c) = preview_color(cx, ev.pos) else { return vec![] };
             let back = self.stop.clone().unwrap_or_else(|| "selection".to_string());
             self.brush_key_color = false;
             self.stop = None;
             return vec![Action::Dialog("brushKeyColor".into(), json!({ "color": color_json(&c) })), Action::SwitchTool(back)];
         }
-        let stop = self.stop.as_ref().zip(cx.gradient_stop);
+        let stop = self.stop.clone().zip(cx.gradient_stop);
         // Reading a source is independent of its editability. Only Alt's reverse operation
         // writes to the clicked object; Shift+Alt appends its appearance to the selection.
         let source = if ev.mods.alt && !ev.mods.shift && stop.is_none() {
@@ -478,7 +508,15 @@ impl Tool for EyedropperTool {
         } else {
             sample_source(cx, ev.pos)
         };
-        let Some((src, _)) = source else { return vec![] };
+        let Some((src, _)) = source else {
+            // No art here: a click on an artboard samples its background (Alt's attribute
+            // transfers need an object).
+            if ev.mods.alt && stop.is_none() {
+                return vec![];
+            }
+            let Some(c) = background_color_at(cx.doc, ev.pos) else { return vec![] };
+            return self.sampled(&c, stop);
+        };
         let Some(n) = cx.doc.node(src) else { return vec![] };
         if ev.mods.alt && stop.is_none() {
             let how = if ev.mods.shift { "append" } else { "reverse" };
@@ -489,11 +527,7 @@ impl Tool for EyedropperTool {
             return vec![Action::Exec("appearance.copyFrom".into(), json!({ "source": src.0 }))];
         }
         let Some(c) = sample_color_at(cx, ev.pos) else { return vec![] };
-        let color = color_json(&c);
-        let Some((back, i)) = stop else { return vec![Action::Exec("paint.sampleColor".into(), json!({ "color": color }))] };
-        let out = vec![Action::Exec("paint.sampleColor".into(), json!({ "color": color, "stop": i })), Action::SwitchTool(back.clone())];
-        self.stop = None;
-        out
+        self.sampled(&c, stop)
     }
 
     /// Expose a transient text range alongside gradient-stop and brush-key sampling state.
@@ -569,7 +603,43 @@ mod tests {
         // On the stroke edge → the stroke colour.
         let a = t.pointer(&cx, &PointerEvent::new(PointerKind::Down, 100.0, 150.0).with_mods(shift));
         assert_eq!(a, vec![Action::Exec("paint.sampleColor".into(), json!({"color": color_json(&Color::BLACK)}))]);
-        assert!(t.pointer(&cx, &PointerEvent::new(PointerKind::Down, 400.0, 400.0)).is_empty());
+        // Empty artboard: its white paper. Off the artboard (the pasteboard): nothing.
+        let a = t.pointer(&cx, &PointerEvent::new(PointerKind::Down, 400.0, 400.0));
+        assert_eq!(a, vec![Action::Exec("paint.sampleColor".into(), json!({"color": color_json(&Color::WHITE)}))]);
+        assert!(t.pointer(&cx, &PointerEvent::new(PointerKind::Down, 600.0, 600.0)).is_empty());
+    }
+
+    /// A click where no art is samples the artboard's background color into the active
+    /// fill/stroke: the front-most artboard's own color in its own model, else white. Alt (the
+    /// attribute transfers) needs an object, and a gradient stop being sampled takes it too.
+    #[test]
+    fn a_click_on_empty_artboard_samples_its_background() {
+        let (mut d, _) = doc_with_rect();
+        let cmyk = Color::cmyk(0.1, 0.0, 0.3, 0.0);
+        let mut second = d.artboards[0].clone();
+        second.id = 2;
+        second.rect = vectorcraft_geom::Rect::new(300.0, 300.0, 700.0, 700.0);
+        second.color = Some(cmyk);
+        d.artboards.push(second);
+        let (s, p) = (Selection::default(), paint());
+        let mut cx = cx(&d, &s, &p);
+        let at = |t: &mut EyedropperTool, cx: &ToolContext, x: f64, m: Mods| t.pointer(cx, &PointerEvent::new(PointerKind::Down, x, x).with_mods(m));
+        let sample = |c: &Color| vec![Action::Exec("paint.sampleColor".into(), json!({"color": color_json(c)}))];
+        let mut t = EyedropperTool::default();
+        assert_eq!(at(&mut t, &cx, 50.0, Mods::default()), sample(&Color::WHITE));
+        // Where the second artboard overlaps the first, the second (drawn in front) counts.
+        assert_eq!(at(&mut t, &cx, 400.0, Mods::default()), sample(&cmyk));
+        assert_eq!(at(&mut t, &cx, 650.0, Mods { shift: true, ..Default::default() }), sample(&cmyk));
+        assert_eq!(preview_color(&cx, Point::new(650.0, 650.0)), Some(cmyk));
+        assert_eq!(preview_color(&cx, Point::new(150.0, 150.0)), Some(Color::WHITE), "the rectangle's own fill");
+        assert_eq!(preview_color(&cx, Point::new(800.0, 800.0)), None, "the pasteboard");
+        assert!(at(&mut t, &cx, 50.0, Mods { alt: true, ..Default::default() }).is_empty());
+        cx.gradient_stop = Some(2);
+        t.set_option("stop", &json!("gradient"));
+        assert_eq!(
+            at(&mut t, &cx, 650.0, Mods::default()),
+            vec![Action::Exec("paint.sampleColor".into(), json!({"color": color_json(&cmyk), "stop": 2})), Action::SwitchTool("gradient".into())]
+        );
     }
 
     /// On a clip group's mask edge, where the art it clips lies over it, the eyedropper copies the
@@ -606,8 +676,8 @@ mod tests {
         let a = t.pointer(&cx, &PointerEvent::new(PointerKind::Down, 150.0, 150.0));
         assert!(matches!(&a[0], Action::Exec(c, _) if c == "appearance.copyFrom"));
         cx.gradient_stop = Some(1);
-        // Empty canvas: still waiting.
-        assert!(t.pointer(&cx, &PointerEvent::new(PointerKind::Down, 400.0, 400.0)).is_empty());
+        // The pasteboard: still waiting.
+        assert!(t.pointer(&cx, &PointerEvent::new(PointerKind::Down, 600.0, 600.0)).is_empty());
         let a = t.pointer(&cx, &PointerEvent::new(PointerKind::Down, 100.0, 150.0));
         assert_eq!(
             a,
@@ -695,14 +765,15 @@ mod tests {
         assert_eq!(sampled_hex(&EyedropperTool::default().pointer(&cx, &click)), "#00ff00");
         cx.raster_sample = 3;
         assert_eq!(sampled_hex(&EyedropperTool::default().pointer(&cx, &click)), "#555555", "3 x 3 average");
-        // A template layer and a locked image still supply pixels. Hidden layers do not.
+        // A template layer and a locked image still supply pixels. Hidden layers do not: the
+        // click finds the white artboard under them.
         d.node_mut(id).unwrap().locked = true;
         if let NodeKind::Layer { template, .. } = &mut d.node_mut(l).unwrap().kind {
             *template = true;
         }
         assert_eq!(sampled_hex(&EyedropperTool::default().pointer(&crate::testutil::cx(&d, &s, &p), &click)), "#00ff00");
         d.node_mut(l).unwrap().visible = false;
-        assert!(EyedropperTool::default().pointer(&crate::testutil::cx(&d, &s, &p), &click).is_empty());
+        assert_eq!(sampled_hex(&EyedropperTool::default().pointer(&crate::testutil::cx(&d, &s, &p), &click)), "#ffffff");
     }
 
     /// #2276: a CMYK image gives its ink amounts as they are, not the RGB its decoder shows.

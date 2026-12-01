@@ -3,7 +3,7 @@ use super::{Drag, Mods, PenPose, Point, PointerEvent, PointerKind, Pos2, StylusF
 /// Whether drag `d` is a press the tool holds. Every other drag (panning, zooming, turning the
 /// view, a touch gesture, Presentation Mode) never reaches the tool, so its hover ends with it.
 pub(super) fn tool_holds(d: Drag) -> bool {
-    matches!(d, Drag::Tool | Drag::Art)
+    matches!(d, Drag::Tool | Drag::Art | Drag::Eyedropper { .. })
 }
 
 /// What a hover depends on besides the pointer's screen position.

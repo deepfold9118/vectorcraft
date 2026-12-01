@@ -294,6 +294,14 @@ fn begin_drag(app: &mut VectorcraftApp, ui: &Ui, f: &Pointing, p: Pos2) {
             pressure: pen_pressure(ui, app, true),
             pen: pen_pose(app, &xf),
         };
+        if eyedropper_waits(app, &ev) {
+            ui.data_mut(|dd| {
+                dd.insert_temp(drag_id(), Drag::Eyedropper { press: ev, screen: false });
+                dd.insert_temp(drag_pos_id(), p);
+                dd.insert_temp(drag_layer_id(), resp.layer_id);
+            });
+            return;
+        }
         dispatch(app, &ev, view);
         crate::document_drag::begin(app, ui.ctx(), ev.pos);
         Drag::Tool
@@ -320,6 +328,18 @@ fn begin_drag(app: &mut VectorcraftApp, ui: &Ui, f: &Pointing, p: Pos2) {
             dd.insert_temp(zoom_space_free_id(), !space);
         }
     });
+}
+
+/// Whether the Eyedropper's press `ev` waits for its release ([`Drag::Eyedropper`]): the
+/// Eyedropper samples into the fill or stroke (not into a gradient stop or Brush Options' Key
+/// Color, which take the press at once), it isn't lending the selection tool to Cmd, and the screen
+/// can be sampled while a press is held.
+fn eyedropper_waits(app: &VectorcraftApp, ev: &PointerEvent) -> bool {
+    if app.session.tool_id() != "eyedropper" || app.session.lent_tool_id(&ev.mods).is_some() || !crate::screen_color::held_available(app) {
+        return false;
+    }
+    let o = app.session.tool_options();
+    o.get("stop").is_none_or(serde_json::Value::is_null) && !o.get("brushKeyColor").and_then(serde_json::Value::as_bool).unwrap_or(false)
 }
 
 /// A gesture held at `p`: the view follows, or the tool gets drag events.
@@ -383,6 +403,19 @@ fn drag_held(app: &mut VectorcraftApp, ui: &Ui, f: &Pointing, d: Drag, p: Pos2) 
             });
         }
         Drag::Art | Drag::Gesture | Drag::Present => {}
+        // Off the canvas, the Eyedropper samples the screen until the press is released. If the
+        // sampler can't be shown, the tool gets the press where it was made, as before.
+        Drag::Eyedropper { press, screen: false } if !rect.contains(p) => match crate::screen_color::start_held(app) {
+            Ok(()) => {
+                ui.data_mut(|dd| dd.insert_temp(drag_id(), Drag::Eyedropper { press, screen: true }));
+            }
+            Err(e) => {
+                app.status(e);
+                dispatch(app, &press, view);
+                ui.data_mut(|dd| dd.insert_temp(drag_id(), Drag::Tool));
+            }
+        },
+        Drag::Eyedropper { .. } => {}
         Drag::Tool if drag_art_out(app, ui, resp, p) => {
             ui.data_mut(|dd| dd.insert_temp(drag_id(), Drag::Art));
         }
@@ -529,6 +562,14 @@ fn drag_released(app: &mut VectorcraftApp, ui: &Ui, f: &Pointing, d: Drag, p: Po
         }
         Drag::Gesture | Drag::Present => {}
         Drag::Pan { .. } | Drag::RotateView { .. } => {}
+        // Released without leaving the canvas: the tool gets the press, as a click, then its up.
+        Drag::Eyedropper { press, screen: false } => {
+            dispatch(app, &press, view);
+            let up = PointerEvent { kind: PointerKind::Up, pos: xf.to_doc(p), mods: mods(m, space), backquote, pressure: 1.0, pen: None };
+            dispatch(app, &up, view);
+        }
+        // The screen sampler picks the color at the release.
+        Drag::Eyedropper { screen: true, .. } => {}
     }
 }
 

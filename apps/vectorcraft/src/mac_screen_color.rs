@@ -18,7 +18,8 @@ use vectorcraft_ui_egui::screen_color::{Answer, StartSampler};
 
 /// The system's color sampler; `ui` is woken when it answers.
 pub fn sampler(ui: egui::Context) -> StartSampler {
-    Box::new(move || {
+    // AppKit's sampler shows its own magnifier and is only ever started by a click.
+    Box::new(move |_request| {
         MainThreadMarker::new().ok_or("the color sampler can only be shown from the main thread")?;
         let (tx, rx) = channel();
         let ui = ui.clone();

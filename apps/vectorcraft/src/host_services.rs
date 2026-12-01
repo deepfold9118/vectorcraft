@@ -2,6 +2,8 @@
 use super::portal_save;
 #[cfg(target_os = "linux")]
 use super::tablet;
+#[cfg(windows)]
+use super::windows_screen_color;
 #[cfg(all(windows, not(target_vendor = "win7")))]
 use super::windows_stylus;
 use super::{ClipboardProbeFactory, FilePick, PickRequest, Services, clipboard, cursor_theme, fileio, printing};
@@ -331,7 +333,7 @@ pub(crate) fn services(parent: Parent, ui: egui::Context) -> Services {
         .is_some_and(|h| matches!(h.as_raw(), RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)));
     let (clip, clip_probe) = (parent.clone(), parent.clone());
     let (p1, p2, p3, p4, p5) = (parent.clone(), parent.clone(), parent.clone(), parent.clone(), parent);
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     let sampled_ui = ui.clone();
     Services {
         pick_open: Some(Box::new(move |pick: &FilePick| pick_now(PickRequest::Open(pick.clone()), &p1).into_iter().next())),
@@ -382,6 +384,12 @@ pub(crate) fn services(parent: Parent, ui: egui::Context) -> Services {
         // Sample Color from Screen: the system's color sampler.
         #[cfg(target_os = "macos")]
         screen_color: Some(mac_screen_color::sampler(sampled_ui)),
+        // Windows has none: VectorCraft's own, which also samples while an Eyedropper press
+        // dragged off the canvas is held.
+        #[cfg(windows)]
+        screen_color: Some(windows_screen_color::sampler(sampled_ui)),
+        #[cfg(windows)]
+        screen_color_held: true,
         // File → Print: the system's printers and print queue.
         print: Some(Box::new(printing::SystemPrint)),
         ..Default::default()

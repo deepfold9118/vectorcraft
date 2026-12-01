@@ -142,6 +142,10 @@ pub struct Services {
     /// browsers with an EyeDropper): Sample Color from Screen ([`screen_color`]). Without it that
     /// command answers with an error and the Color Picker's eyedropper button is gray.
     pub screen_color: Option<screen_color::StartSampler>,
+    /// [`Self::screen_color`] can also sample while a press made on the canvas is held
+    /// ([`screen_color::Request::held`]; Windows): an Eyedropper press dragged off the canvas then
+    /// samples the screen, and the release picks the pixel under the pointer.
+    pub screen_color_held: bool,
     /// Where Data Recovery keeps its copies when not in a folder (the web's browser storage;
     /// tests): installed into the session ([`vectorcraft_engine::cmd::recovery`]).
     pub recovery_store: Option<std::sync::Arc<dyn vectorcraft_engine::cmd::recovery::RecoveryStore>>,

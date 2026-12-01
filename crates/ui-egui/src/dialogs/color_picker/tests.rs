@@ -463,7 +463,7 @@ fn compact_picker_preserves_screen_reader_controls_and_channel_values() {
         (Channel::Blue, 153.0, 255.0, "153"),
     ] {
         let mut app = app();
-        app.services.screen_color = Some(Box::new(|| Ok(std::sync::mpsc::channel().1)));
+        app.services.screen_color = Some(Box::new(|_| Ok(std::sync::mpsc::channel().1)));
         open(&mut app, &json!({"color": "#336699"})).unwrap();
         let mut d = app.ui.dialog.take().unwrap();
         d.fields.insert("channel".into(), json!(channel.id()));
@@ -537,7 +537,7 @@ fn sampler_above_the_field_previews_and_cancel_restores_the_original() {
     let (ctx, mut app) = (context(), app());
     let (tx, rx) = std::sync::mpsc::channel();
     let mut receiver = Some(rx);
-    app.services.screen_color = Some(Box::new(move || receiver.take().ok_or("sampler already started".into())));
+    app.services.screen_color = Some(Box::new(move |_| receiver.take().ok_or("sampler already started".into())));
     app.run("ui.colorPicker", json!({})).unwrap();
     let original = fill_hex(&app);
     let drawn = settled(&ctx, &mut app, screen());

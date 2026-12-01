@@ -64,6 +64,8 @@ mod window_frame;
 mod windows_alt_codes;
 #[cfg(windows)]
 mod windows_cores;
+#[cfg(windows)]
+mod windows_screen_color;
 mod windows_stylus;
 mod xwayland;
 
