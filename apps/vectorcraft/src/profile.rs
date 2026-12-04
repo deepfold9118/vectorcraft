@@ -13,7 +13,11 @@
 //!    Program Files), a warning is logged and the platform folder is used. A portable copy never
 //!    reads the old DrawCraft profile, and a run without preferences (`VECTORCRAFT_NO_PREFS`) never
 //!    looks for the marker.
-//! 3. The platform convention.
+//! 3. The platform convention, in a folder of this build's own ([`OWN_NAME`]): this is the user's
+//!    own VectorCraft (based on 0.24.1), kept apart from ArtCraft's VectorCraft, which may be
+//!    installed beside it and keeps its settings in a `VectorCraft` folder. The first time the own
+//!    folder is made, ArtCraft's settings are copied into it ([`seed_own_dir`]); ArtCraft's folder
+//!    is never changed.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -23,9 +27,17 @@ use std::sync::OnceLock;
 pub const PORTABLE_MARKERS: [&str; 2] = ["portable.txt", "VectorCraft.portable"];
 /// The settings folder created in the install folder in portable mode.
 pub const PORTABLE_DATA_DIR: &str = "VectorCraftData";
+/// This build's settings folder, by the platform's convention (macOS and Windows, then Linux and
+/// BSD).
+pub const OWN_NAME: (&str, &str) = ("VectorCraft Own", "vectorcraft-own");
+/// ArtCraft's VectorCraft's settings folder, which [`seed_own_dir`] copies from.
+const ARTCRAFT_NAME: (&str, &str) = ("VectorCraft", "vectorcraft");
 
 pub fn prefs_path(legacy: bool) -> Option<PathBuf> {
-    prefs_path_with(std::env::consts::OS, legacy, |key| std::env::var_os(key), portable_dir)
+    let env = |key: &str| std::env::var_os(key);
+    let path = prefs_path_with(std::env::consts::OS, legacy, env, portable_dir);
+    seed_own_dir(std::env::consts::OS, &env, path.as_deref());
+    path
 }
 
 /// `portable` is the portable settings folder, if any: only asked for when no override is set and
@@ -45,14 +57,52 @@ fn prefs_path_with(os: &str, legacy: bool, env: impl Fn(&str) -> Option<OsString
     platform_dir(os, legacy, &env).map(|p| p.join("ui.json"))
 }
 
-/// The platform's settings folder of VectorCraft, or of DrawCraft (`legacy`).
+/// The platform's settings folder of this build ([`OWN_NAME`]), or of DrawCraft (`legacy`).
 fn platform_dir(os: &str, legacy: bool, env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
-    let (name, lower) = if legacy { ("DrawCraft", "drawcraft") } else { ("VectorCraft", "vectorcraft") };
+    named_dir(os, if legacy { ("DrawCraft", "drawcraft") } else { OWN_NAME }, env)
+}
+
+/// The platform's settings folder of the app `(name, lower)`.
+fn named_dir(os: &str, (name, lower): (&str, &str), env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     match os {
         "macos" => env("HOME").map(|p| PathBuf::from(p).join("Library/Application Support").join(name)),
         "windows" => env("APPDATA").map(|p| PathBuf::from(p).join(name)),
         _ => env("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| env("HOME").map(|p| PathBuf::from(p).join(".config"))).map(|p| p.join(lower)),
     }
+}
+
+/// Makes this build's own settings folder, the first time `path` (the settings file in use) is in
+/// it and it doesn't exist yet, with a copy of ArtCraft's VectorCraft settings when there are any,
+/// so the user starts with the swatches, libraries and preferences they had. Once per process;
+/// nothing is done in a run without preferences, under `VECTORCRAFT_CONFIG_DIR` or in portable
+/// mode (`path` is elsewhere then).
+fn seed_own_dir(os: &str, env: &impl Fn(&str) -> Option<OsString>, path: Option<&Path>) {
+    static DONE: OnceLock<()> = OnceLock::new();
+    if env("VECTORCRAFT_NO_PREFS").is_some() || DONE.get().is_some() {
+        return;
+    }
+    let (Some(own), Some(artcraft)) = (platform_dir(os, false, env), named_dir(os, ARTCRAFT_NAME, env)) else { return };
+    if path.and_then(Path::parent) != Some(own.as_path()) {
+        return;
+    }
+    let _ = DONE.set(());
+    if let Err(e) = seed_dir_from(&own, &artcraft) {
+        log::warn!("{e}");
+    }
+}
+
+/// Makes `own` when it is missing, filled with a copy of `from` when that folder exists. Nothing
+/// is done when `own` exists.
+fn seed_dir_from(own: &Path, from: &Path) -> Result<(), String> {
+    if own.exists() {
+        return Ok(());
+    }
+    private_dir(own).map_err(|e| format!("couldn't make the settings folder {}: {e}", own.display()))?;
+    if from.is_dir() {
+        copy_dir(from, own).map_err(|e| format!("the settings in {} were only partly copied to {}: {e}", from.display(), own.display()))?;
+        log::info!("copied ArtCraft's VectorCraft settings from {} to {}", from.display(), own.display());
+    }
+    Ok(())
 }
 
 /// The portable settings folder of this copy, looked for once per process (it probes the disk, and
@@ -243,14 +293,35 @@ mod tests {
 
     #[test]
     fn unset_override_keeps_platform_paths_and_legacy_migration() {
-        assert_eq!(prefs_path_with("macos", false, environment, installed), Some("/user/Library/Application Support/VectorCraft/ui.json".into()));
+        assert_eq!(prefs_path_with("macos", false, environment, installed), Some("/user/Library/Application Support/VectorCraft Own/ui.json".into()));
         assert_eq!(prefs_path_with("macos", true, environment, installed), Some("/user/Library/Application Support/DrawCraft/ui.json".into()));
-        assert_eq!(prefs_path_with("windows", false, environment, installed), Some("/roaming/VectorCraft/ui.json".into()));
-        assert_eq!(prefs_path_with("linux", false, environment, installed), Some("/xdg-config/vectorcraft/ui.json".into()));
+        assert_eq!(prefs_path_with("windows", false, environment, installed), Some("/roaming/VectorCraft Own/ui.json".into()));
+        assert_eq!(prefs_path_with("linux", false, environment, installed), Some("/xdg-config/vectorcraft-own/ui.json".into()));
         assert_eq!(
             prefs_path_with("linux", true, |key| if key == "HOME" { environment(key) } else { None }, installed),
             Some("/user/.config/drawcraft/ui.json".into())
         );
+    }
+
+    /// The own settings folder starts as a copy of ArtCraft's, which is left as it was; an existing
+    /// own folder is never filled again, and with no ArtCraft settings it starts empty.
+    #[test]
+    fn the_own_folder_starts_with_artcraft_settings_once() {
+        let root = temp("own");
+        let (artcraft, own) = (root.join("VectorCraft"), root.join("VectorCraft Own"));
+        std::fs::create_dir_all(artcraft.join("Swatches")).unwrap();
+        std::fs::write(artcraft.join("ui.json"), b"{}").unwrap();
+        std::fs::write(artcraft.join("Swatches/mine.ase"), b"ase").unwrap();
+        seed_dir_from(&own, &artcraft).unwrap();
+        assert_eq!(std::fs::read(own.join("Swatches/mine.ase")).unwrap(), b"ase");
+        assert_eq!(std::fs::read(artcraft.join("ui.json")).unwrap(), b"{}");
+        std::fs::write(own.join("ui.json"), b"{\"own\":1}").unwrap();
+        std::fs::write(artcraft.join("ui.json"), b"{\"artcraft\":2}").unwrap();
+        seed_dir_from(&own, &artcraft).unwrap();
+        assert_eq!(std::fs::read(own.join("ui.json")).unwrap(), b"{\"own\":1}");
+        let fresh = root.join("Fresh");
+        seed_dir_from(&fresh, &root.join("missing")).unwrap();
+        assert!(fresh.is_dir() && std::fs::read_dir(&fresh).unwrap().next().is_none());
     }
 
     #[test]
@@ -275,7 +346,7 @@ mod tests {
     fn a_run_without_preferences_never_looks_for_the_portable_folder() {
         let env = |key: &str| if key == "VECTORCRAFT_NO_PREFS" { Some("1".into()) } else { environment(key) };
         let portable = || -> Option<PathBuf> { panic!("the portable folder is not looked for under VECTORCRAFT_NO_PREFS") };
-        assert_eq!(prefs_path_with("windows", false, env, portable), Some("/roaming/VectorCraft/ui.json".into()));
+        assert_eq!(prefs_path_with("windows", false, env, portable), Some("/roaming/VectorCraft Own/ui.json".into()));
         assert_eq!(prefs_path_with("windows", true, env, portable), Some("/roaming/DrawCraft/ui.json".into()));
     }
 

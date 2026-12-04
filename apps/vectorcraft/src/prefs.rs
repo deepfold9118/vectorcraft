@@ -1,7 +1,8 @@
 use super::{VectorcraftApp, fileio, prefs_dir};
 
-/// Where UI preferences live: ~/Library/Application Support/VectorCraft (macOS),
-/// %APPDATA%\VectorCraft (Windows), $XDG_CONFIG_HOME or ~/.config/vectorcraft (Linux).
+/// Where UI preferences live: ~/Library/Application Support/VectorCraft Own (macOS),
+/// %APPDATA%\VectorCraft Own (Windows), $XDG_CONFIG_HOME or ~/.config/vectorcraft-own (Linux): this
+/// build's own folder, apart from ArtCraft's VectorCraft ([`prefs_dir`]).
 pub(crate) fn prefs_path() -> Option<std::path::PathBuf> {
     prefs_dir::prefs_path_for("VectorCraft", "vectorcraft")
 }

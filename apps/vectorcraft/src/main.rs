@@ -468,7 +468,9 @@ fn main() -> std::process::ExitCode {
                 // File › Scripts lists the scripts of the Scripts folder next to the preferences.
                 prefs_dir::attach_scripts_dir(&mut session);
                 let mut app = VectorcraftApp::new(session, services(cc.winit_window().cloned(), cc.egui_ctx.clone()));
-                app.set_startup_update_check(true);
+                // No check at start: this is the user's own VectorCraft (based on 0.24.1), and
+                // ArtCraft's releases would replace it (see updates_ui::check).
+                app.set_startup_update_check(false);
                 load_prefs(&mut app, saved);
                 safe_mode::after_start(&mut app, stopped);
                 // The saved PDF presets live in their own folder (also read by vectorcraft-cli),
