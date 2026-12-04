@@ -12,7 +12,7 @@ It runs separately from ArtCraft's VectorCraft, which can stay installed:
 
 - Its settings live in `%APPDATA%\VectorCraft Own`. The first start copies ArtCraft's
   `%APPDATA%\VectorCraft` into that folder; ArtCraft's folder is never changed.
-- It doesn't check ArtCraft for updates (Help › Check for Updates says so).
+- It doesn't check ArtCraft for updates (Help › Check for Updates says so in the status bar).
 
 ## 0.24.2 (2026-12-04)
 

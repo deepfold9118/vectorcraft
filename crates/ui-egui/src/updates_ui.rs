@@ -69,8 +69,7 @@ impl VectorcraftApp {
 
 /// What Help › Check for Updates says in this build.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) const OWN_BUILD: &str =
-    "This is your own VectorCraft, based on 0.24.1: it doesn't update from ArtCraft. New versions are built from its repository.";
+pub(crate) const OWN_BUILD: &str = "VectorCraft Own (based on 0.24.1) doesn't update from ArtCraft.";
 
 pub(crate) fn check(app: &mut VectorcraftApp) -> Result<Value, String> {
     // This is the user's own VectorCraft, based on 0.24.1: ArtCraft's releases would replace it, so
